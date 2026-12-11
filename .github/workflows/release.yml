@@ -16,8 +16,6 @@ jobs:
             asset: burn-analyzer-linux-x86_64
           - os: macos-latest
             asset: burn-analyzer-macos-aarch64
-          - os: macos-13
-            asset: burn-analyzer-macos-x86_64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
