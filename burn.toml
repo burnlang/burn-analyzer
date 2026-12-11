@@ -1,0 +1,13 @@
+[package]
+name = "github.com/burnlang/burn-analyzer"
+version = "26.1.0-experimental-3"
+kind = "app"
+target = "native"
+main = "src/main.bn"
+
+[dependencies]
+
+[scripts]
+dev = "burni src/main.bn"
+release = "burnc src/main.bn -o build/burn-analyzer"
+start = "./build/burn-analyzer"
