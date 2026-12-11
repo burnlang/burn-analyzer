@@ -1,0 +1,205 @@
+/**
+ * burn-analyzer: starts the Burn language server, `burn lsp`, over standard input and output, for editors that are
+ * set up to run `burn-analyzer`. It looks for `burn` in `$BURN_PATH`, next to its own executable, and on `$PATH`.
+ */
+import "std/fs"
+import "std/memory"
+import "std/process"
+
+const VERSION = "26.1.0-experimental-3"
+
+@Extern("burn_rt_program")
+priv fun rtProgram(): int
+
+@Extern("burn_rt_platform")
+priv fun rtPlatform(): int
+
+@Extern("burn_release")
+priv fun rtRelease(p: int): int
+
+@Extern("burn_rt_lossy_text")
+priv fun rtLossyText(p: int, n: int): int
+
+@Extern("realpath", windows: "burn_win_realpath")
+priv fun cRealpath(path: int, out: int): int
+
+@Extern("readlink", windows: "burn_rt_unavailable")
+priv fun cReadlink(path: int, buf: int, n: int): int
+
+@Extern("setenv", windows: "_putenv_s")
+priv fun cSetenv(name: int, value: int, overwrite: int): Int32
+
+/** The string object at `p`, which the runtime handed over, as a Burn string. */
+priv unsafe fun owned(p: int): string {
+    if (p == 0) {
+        return ""
+    }
+    var s = __str(p)
+    rtRelease(p)
+    return s
+}
+
+/** The address of the zero-terminated bytes of `s`, for C. */
+priv unsafe fun cText(s: string): int {
+    return __addr(s) + 24
+}
+
+priv unsafe fun textAt(p: int, n: int): string {
+    return owned(rtLossyText(p, n))
+}
+
+fun windows(): bool {
+    unsafe {
+        return startsWith(owned(rtPlatform()), "windows")
+    }
+}
+
+fun exeName(): string {
+    if (windows()) {
+        return "burn.exe"
+    }
+    return "burn"
+}
+
+/** The canonical form of `path`, with links resolved, or `""` when it does not exist. */
+fun canonical(path: string): string {
+    if (path == "") {
+        return ""
+    }
+    unsafe {
+        var p = path
+        var buf = Memory.alloc(4097)
+        var r = cRealpath(cText(p), buf)
+        if (r == 0) {
+            Memory.free(buf)
+            return ""
+        }
+        var n = 0
+        while (Memory.load8(buf + n) != 0) {
+            n += 1
+        }
+        var s = textAt(buf, n)
+        Memory.free(buf)
+        return replace(s, "\\", "/")
+    }
+}
+
+fun hasDir(path: string): bool {
+    return contains(path, "/") || contains(path, "\\")
+}
+
+/** Where `name` is: itself when it names a folder, otherwise the first match in `$PATH`, or `""`. */
+fun onPath(name: string): string {
+    if (hasDir(name)) {
+        return name
+    }
+    var sep = ":"
+    if (windows()) {
+        sep = ";"
+    }
+    for dir in split(env("PATH"), sep) {
+        if (dir == "") {
+            continue
+        }
+        var full = "${dir}/${name}"
+        if (Files.isFile(full)) {
+            return full
+        }
+    }
+    return ""
+}
+
+/** The canonical path of this executable. */
+fun selfPath(): string {
+    if (!windows()) {
+        unsafe {
+            var link = "/proc/self/exe"
+            var buf = Memory.alloc(4097)
+            var n = cReadlink(cText(link), buf, 4096)
+            if (n > 0) {
+                var s = textAt(buf, n)
+                Memory.free(buf)
+                return canonical(s)
+            }
+            Memory.free(buf)
+        }
+    }
+    unsafe {
+        return canonical(onPath(replace(owned(rtProgram()), "\\", "/")))
+    }
+}
+
+fun dirOf(path: string): string {
+    var i = len(path) - 1
+    while (i >= 0 && charAt(path, i) != "/") {
+        i -= 1
+    }
+    if (i <= 0) {
+        return "."
+    }
+    return substring(path, 0, i)
+}
+
+/** The places to look for `burn`, in order. */
+fun candidates(self: string): [string] {
+    [string] out = []
+    var given = env("BURN_PATH")
+    if (given != "") {
+        out.push(given)
+    }
+    if (self != "") {
+        out.push("${dirOf(self)}/${exeName()}")
+    }
+    out.push(exeName())
+    return out
+}
+
+fun usage() {
+    print("burn-analyzer ${VERSION}")
+    print("")
+    print("Starts the Burn language server over stdio by running `burn lsp`.")
+    print("The burn executable is looked up in $BURN_PATH, next to burn-analyzer, and on $PATH.")
+}
+
+fun setActive() {
+    unsafe {
+        var name = "BURN_ANALYZER_ACTIVE"
+        var value = "1"
+        cSetenv(cText(name), cText(value), 1)
+    }
+}
+
+fun main() {
+    var given = args()
+    if (contains(given, "--help") || contains(given, "-h")) {
+        usage()
+        return
+    }
+    if (contains(given, "--version") || contains(given, "-V")) {
+        print("burn-analyzer ${VERSION}")
+        return
+    }
+    if (env("BURN_ANALYZER_ACTIVE") != "") {
+        eprint("burn-analyzer: burn-analyzer was started by itself; set BURN_PATH to the burn executable, not to burn-analyzer")
+        exit(1)
+    }
+    var self = selfPath()
+    setActive()
+    for c in candidates(self) {
+        var found = onPath(c)
+        if (found == "" || !Files.isFile(found)) {
+            continue
+        }
+        var real = canonical(found)
+        if (real != "" && real == self) {
+            continue
+        }
+        var code = Process.run(found, ["lsp"])
+        if (code == -1) {
+            continue
+        }
+        exit(code)
+    }
+    eprint("burn-analyzer: the `burn` executable was not found. Install Burn or set BURN_PATH.")
+    exit(1)
+}

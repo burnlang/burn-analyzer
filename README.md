@@ -7,8 +7,8 @@
 Language server launcher for the [Burn](https://github.com/burnlang/burn) programming language.
 
 Burn ships its language server inside the compiler (`burn lsp`), so it always understands exactly the same
-language as the compiler. `burn-analyzer` is a tiny, dependency-free binary that starts `burn lsp` over stdio,
-so editors that are configured to run `burn-analyzer` keep working.
+language as the compiler. `burn-analyzer` is a tiny binary, written in Burn, that starts `burn lsp` over stdio, so
+editors that are configured to run `burn-analyzer` keep working.
 
 ## Features
 
@@ -29,12 +29,8 @@ The Burn toolchain installer already provides `burn-lsp`, which is the same lang
 curl -fsSL https://raw.githubusercontent.com/burnlang/burn/master/install.sh | sh
 ```
 
-To install `burn-analyzer` as well:
-
-```bash
-cargo install --path .
-burn-analyzer
-```
+To install `burn-analyzer` as well, download it from the [releases](https://github.com/burnlang/burn-analyzer/releases)
+or build it (see below) and put it on your `PATH`.
 
 `burn-analyzer` looks for the `burn` executable in `$BURN_PATH`, next to its own binary, and on `$PATH`.
 You can also point your editor at `burn lsp` directly.
@@ -63,9 +59,14 @@ use TextMate grammars.
 
 ## Building
 
+With the [Burn toolchain](https://github.com/burnlang/burn) installed:
+
 ```bash
-cargo build --release
+burn build                       # build/burn-analyzer
+sh tests/smoke.sh                # starts it the way an editor does
 ```
+
+`src/main.bn` is the whole program.
 
 ## License
 
