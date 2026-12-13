@@ -41,7 +41,7 @@ priv unsafe fun owned(p: int): string {
 
 /** The address of the zero-terminated bytes of `s`, for C. */
 priv unsafe fun cText(s: string): int {
-    return __addr(s) + 24
+    return __addr(s) + 16
 }
 
 priv unsafe fun textAt(p: int, n: int): string {
